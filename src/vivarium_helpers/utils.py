@@ -1,7 +1,8 @@
 import collections
-import re
+import re, yaml, datetime
 
 import pandas as pd
+import numpy as np
 
 
 class FrozenAttributeMapping(collections.abc.Mapping):
@@ -81,11 +82,12 @@ def _ensure_iterable(colnames, default=None):
     """
 
     def method1(colnames):
-        """Method 1 (doesn't depend on df): Assume that if colnames has a type that is in a whitelist of
+        """Method 1 (doesn't depend on df): Assume that if colnames has a type that is in a list of
         allowed iterable types, then it is an iterable of column names, and otherwise it must be a single
         column name.
         """
-        if not isinstance(colnames, (list, pd.Index)):
+        # TODO: Maybe add pd.Categorical to the allow list?
+        if not isinstance(colnames, (list, pd.Index, range, zip)):
             colnames = [colnames]
         return colnames
 
@@ -148,20 +150,78 @@ def column_to_ordered_categorical(df, colname, ordered_categories, inplace=False
     else:
         return df.assign(**{colname: categorical})
 
+def convert_to_categorical(
+        df,
+        include_cols=(),
+        exclude_cols=(),
+        exclude_dtypes=('float', 'category'),
+        inplace=False
+    ):
+    """Convert all columns to pandas Categoricals except those with
+    dtypes listed in `exclude_dtypes` (default 'float' and 'category')
+    or those with names listed in `exclude_cols`. One can force a
+    specific column to be converted, even it its dtype is listed in
+    `exclude_dtypes`, by passing the column name to `include_cols`. It
+    is not allowed to pass a column name both to `include_cols` and
+    `exclude_cols`. Dtype conversion is performed in place if
+    `inplace=True`.
 
-def get_mean_lower_upper(
-    described_data, colname_mapper={"mean": "mean", "2.5%": "lower", "97.5%": "upper"}
-):
+    This method can save lots of memory, allowing loading and
+    manipulating larger DataFrames.
     """
-    Gets the mean, lower, and upper value from `described_data` DataFrame, which is assumed to have
-    the format resulting from a call to DataFrame.describe().
-    """
-    return described_data[colname_mapper.keys()].rename(columns=colname_mapper).reset_index()
+    if  len(set(include_cols).intersection(exclude_cols)) != 0:
+        raise ValueError("A column can't be both included and excluded!")
+    if not inplace:
+        df = df.copy()
+    for col in df:
+        if (
+            col in include_cols
+            or (col not in exclude_cols
+                and df[col].dtype not in exclude_dtypes)
+        ):
+            df[col] = df[col].astype('category')
+    if not inplace:
+        return df
+    else:
+        return None
 
+def constant_categorical(value, length, dtype=None):
+    """Create a pandas Categorical of the specified length with all
+    values equal to `value`. Creates the Categorical directly from codes
+    to avoid the unnecessarily large memory usage of creating a constant
+    list or Series of `value` first.
+    """
+    if dtype != 'category':
+        # If a non-categorical dtype was passed, use a dtype with a
+         # single category when creating the Categorical from codes
+        dtype = pd.CategoricalDtype([value])
+    # Get the category code corresponding to value
+    code = dtype.categories.get_loc(value)
+    # NOTE: This could be made even more memory efficient by creating a
+    # NumPy array with an integer dtype of the minimum necessary size --
+    # that would require computing the minimum number of bits necessary
+    # to represent the integers 0, 1, ..., len(dtype.categories) - 1.
+    return pd.Categorical.from_codes(np.full(length, code), dtype=dtype)
+
+def get_mean_lower_upper(described_data, colname_mapper={'mean':'mean', '2.5%':'lower', '97.5%':'upper'}):
+        """
+        Gets the mean, lower, and upper value from `described_data` DataFrame, which is assumed to have
+        the format resulting from a call to DataFrame.describe().
+        """
+        return described_data[colname_mapper.keys()].rename(columns=colname_mapper).reset_index()
+
+def lower(x, rank=0.025):
+    return x.quantile(rank)
+
+def upper(x, rank=0.975):
+    return x.quantile(rank)
 
 # Alternative strategy to the get_mean_lower_upper function above
-def aggregate_mean_lower_upper(df_or_groupby, lower_rank=0.025, upper_rank=0.975):
+def mean_lower_upper(df, axis=0, lower_rank=0.025, upper_rank=0.975):
     """Get mean, lower, and upper from a DataFrame or GroupBy object."""
+    def lower(x): return x.quantile(lower_rank)
+    def upper(x): return x.quantile(upper_rank)
+    return df.agg(['mean', lower, upper], axis)
 
     def lower(x):
         return x.quantile(lower_rank)
@@ -177,3 +237,37 @@ def aggregate_with_join(strings, sep="|"):
     sep.join(strings).
     """
     return sep.join(strings)
+
+def print_memory_usage(df, label=''):
+    """Print the memory usage of a dataframe in megabytes."""
+    print(df.memory_usage(deep=True).sum() / 1e6, 'MB', label)
+
+def load_yaml(stream):
+    "Safe-load a yaml file into a dictionary."
+    with open(stream, 'r') as yaml_stream:
+        yaml_dict = yaml.safe_load(yaml_stream)
+    return yaml_dict
+
+class Timer:
+    """Simple class to time code blocks using a context manager.
+    Code modified from: https://stackoverflow.com/a/79354757/24446049
+    """
+    def __enter__(self):
+        self._enter_time = datetime.datetime.now()
+
+    def __exit__(self, *exc_args):
+        self._exit_time = datetime.datetime.now()
+        print(f"Elapsed time: {self._exit_time - self._enter_time}")
+
+def current_time():
+    print(datetime.datetime.now())
+
+def lists_are_mutually_exclusive(lists):
+    """Checks whether a collection of lists is mutually exclusive."""
+    seen = set()
+    for lst in lists:
+        current_set = set(_ensure_iterable(lst))
+        if not seen.isdisjoint(current_set):
+            return False
+        seen.update(current_set)
+    return True

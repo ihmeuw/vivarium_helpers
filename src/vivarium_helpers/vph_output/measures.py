@@ -11,16 +11,25 @@ class VPHResults(VPHOutput):
         self,
         mapping=(),
         /,
+        ops: VPHOperator|None = None,
         value_col=None,
         draw_col=None,
         scenario_col=None,
         measure_col=None,
+        location_col: str|bool=False,
         index_cols=None,
         # record_dalys=True,
         **kwargs,
     ):
         super().__init__(mapping, **kwargs)
-        self.ops = VPHOperator(value_col, draw_col, scenario_col, measure_col, index_cols)
+        self.ops = ops or VPHOperator(
+            value_col,
+            draw_col,
+            scenario_col,
+            measure_col,
+            location_col,
+            index_cols,
+        )
         self._clean_vph_output()
         # if record_dalys:
         #     self.compute_and_save_dalys()
@@ -94,11 +103,16 @@ class VPHResults(VPHOutput):
         if "dalys" in measures and "dalys" not in table_names:
             ylls = burden.query("measure == 'ylls'")
             ylds = burden.query("measure == 'ylds'")
+            # FIXME: Define the cause column somewhere else that makes
+            # sense, and deal with different column names in older
+            # Vivarium models
+            cause_col = 'entity' # Used to be 'cause'
             # If we have comorbidity-adjusted all-cause YLDs, ensure
             # that we also have all-cause YLLs so all-cause DALYs will
             # be correct
-            if "all_causes" in np.setdiff1d(ylds["cause"], ylls["cause"]):
-                all_cause_ylls = self.ops.marginalize(ylls.assign(cause="all_causes"), [])
+            if 'all_causes' in np.setdiff1d(ylds[cause_col], ylls[cause_col]):
+                all_cause_ylls = self.ops.marginalize(
+                    ylls.assign(**{cause_col: 'all_causes'}), [])
                 burden = pd.concat([burden, all_cause_ylls])
                 # print('yll causes:', ylls.cause.unique())
             burden = self.ops.aggregate_categories(

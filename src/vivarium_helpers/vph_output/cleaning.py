@@ -26,7 +26,7 @@ def split_measure_and_transition_columns(transition_df):
     )  # Name the measure 'transition_count' rather than 'event_count'
 
 
-def extract_transition_states(transition_df):
+def extract_transition_states(transition_df, transition_name_col='transition'):
     """Gets the 'from state' and 'to state' from the transitions in a transition count dataframe,
     after the transition has been put in its own 'transition' column by the `split_measure_and_transition_columns`
     function.
