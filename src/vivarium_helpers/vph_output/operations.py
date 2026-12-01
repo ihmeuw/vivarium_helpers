@@ -1,4 +1,3 @@
-import pandas as pd
 import collections
 from ..utils import (
     _ensure_iterable, _ensure_columns_not_levels, list_columns,
@@ -17,9 +16,9 @@ LOCATION_COLUMN = 'location'
 
 INDEX_COLUMNS = [DRAW_COLUMN, SCENARIO_COLUMN]
 
+
 class VPHOperator:
-    """Class to perform operations on Vivarium Public Health data.
-    """
+    """Class to perform operations on Vivarium Public Health data."""
 
     def __init__(
         self,
@@ -32,10 +31,8 @@ class VPHOperator:
     ):
         self.value_col = VALUE_COLUMN if value_col is None else value_col
         self.draw_col = DRAW_COLUMN if draw_col is None else draw_col
-        self.scenario_col = (
-            SCENARIO_COLUMN if scenario_col is None else scenario_col)
-        self.measure_col = (
-            MEASURE_COLUMN if measure_col is None else measure_col)
+        self.scenario_col = SCENARIO_COLUMN if scenario_col is None else scenario_col
+        self.measure_col = MEASURE_COLUMN if measure_col is None else measure_col
         self.index_cols = (
             [self.draw_col, self.scenario_col] if index_cols is None
             # Make a copy of index columns to avoid mutating something
@@ -52,7 +49,7 @@ class VPHOperator:
             else:
                 self.index_cols.append(location_col)
 
-    def set_index_columns(self, index_columns:list)->None:
+    def set_index_columns(self, index_columns: list) -> None:
         """
         Set INDEX_COLUMNS to a custom list of columns for the Vivarium model output.
         For example, if tables for different locations have been concatenated with
@@ -119,7 +116,9 @@ class VPHOperator:
         """
         if value_cols is None:
             value_cols = self.value_col
-        df = _ensure_columns_not_levels(df, list_columns(include, exclude, value_cols, default=[]))
+        df = _ensure_columns_not_levels(
+            df, list_columns(include, exclude, value_cols, default=[])
+        )
         value_cols = _ensure_iterable(value_cols)
         if include is None:
             exclude = _ensure_iterable(exclude, default=[])
@@ -127,7 +126,8 @@ class VPHOperator:
         elif exclude is not None:
             raise ValueError(
                 "Only one of `include` or `exclude` can be specified."
-                f" You passed {include=}, {exclude=}") # syntax requires python >=3.8
+                f" You passed {include=}, {exclude=}"
+            )  # syntax requires python >=3.8
         else:
             include = _ensure_iterable(include, df)
             index_cols = [*include, *self.index_cols]
@@ -135,14 +135,14 @@ class VPHOperator:
 
     def marginalize(
         self,
-        df:pd.DataFrame,
+        df: pd.DataFrame,
         marginalized_cols,
         value_cols=None,
         reset_index=True,
-        func='sum',
-        args=(), # Positional args to pass to func in DataFrameGroupBy.agg
-        **kwargs, # Keywords to pass to DataFrameGroupBy.agg
-    )->pd.DataFrame:
+        func="sum",
+        args=(),  # Positional args to pass to func in DataFrameGroupBy.agg
+        **kwargs,  # Keywords to pass to DataFrameGroupBy.agg
+    ) -> pd.DataFrame:
         """Sum (or otherwise aggregate) the values of a dataframe over
         the specified columns to marginalize out.
 
@@ -192,23 +192,27 @@ class VPHOperator:
         df = _ensure_columns_not_levels(df, marginalized_cols)
         groupby_cols = df.columns.difference(
             # must convert Index to list for groupby to work properly
-            [*marginalized_cols, *value_cols]).to_list()
+            [*marginalized_cols, *value_cols]
+        ).to_list()
         aggregated_data = df.groupby(
             # observed=True needed for Categorical data
-            groupby_cols, as_index=(not reset_index), observed=True
+            groupby_cols,
+            as_index=(not reset_index),
+            observed=True,
         )[value_cols].agg(func, *args, **kwargs)
         return aggregated_data
 
     def stratify(
-        self, df: pd.DataFrame,
+        self,
+        df: pd.DataFrame,
         strata,
         value_cols=None,
         index_cols=None,
         reset_index=True,
-        func='sum',
-        args=(), # Positional args to pass to func in DataFrameGroupBy.agg
-        **kwargs, # Keywords to pass to DataFrameGroupBy.agg
-    )->pd.DataFrame:
+        func="sum",
+        args=(),  # Positional args to pass to func in DataFrameGroupBy.agg
+        **kwargs,  # Keywords to pass to DataFrameGroupBy.agg
+    ) -> pd.DataFrame:
         """Sum (or otherwise aggregate) the values of the dataframe so
         that the reult is stratified by the specified strata.
 
@@ -260,9 +264,9 @@ class VPHOperator:
         strata = _ensure_iterable(strata)
         value_cols = _ensure_iterable(value_cols)
         groupby_cols = [*strata, *index_cols]
-        aggregated_data = df.groupby(
-            groupby_cols, as_index=(not reset_index), observed=True
-        )[value_cols].agg(func, *args, **kwargs)
+        aggregated_data = df.groupby(groupby_cols, as_index=(not reset_index), observed=True)[
+            value_cols
+        ].agg(func, *args, **kwargs)
         return aggregated_data
 
     def aggregate_categories(
@@ -273,9 +277,9 @@ class VPHOperator:
         append=False,
         value_cols=None,
         reset_index=True,
-        func='sum',
-        args=(), # Positional args to pass to func in DataFrameGroupBy.agg
-        **kwargs, # Keywords to pass to DataFrameGroupBy.agg
+        func="sum",
+        args=(),  # Positional args to pass to func in DataFrameGroupBy.agg
+        **kwargs,  # Keywords to pass to DataFrameGroupBy.agg
     ):
         """Aggregates (via sum by default) the values corresponding to the specified categories in
         a specified column of a dataframe into "supercategories" for that column.
@@ -353,8 +357,7 @@ class VPHOperator:
         # Reverse the dictionary, unpacking the lists
         category_to_supercategory = {
             category: supercategory
-            for supercategory, categories
-                in supercategory_to_categories.items()
+            for supercategory, categories in supercategory_to_categories.items()
             for category in _ensure_iterable(categories)
         }
         # Margnializing over nothing is equivalent to stratifying by
@@ -362,10 +365,8 @@ class VPHOperator:
         # category to its supercategory, this will collapse all rows
         # corresponding to each supercategory within the remaining
         # strata.
-        aggregated_df = (
-            df.replace({category_col: category_to_supercategory})
-            .pipe(self.marginalize, [], value_cols, reset_index,
-                func, args, **kwargs)
+        aggregated_df = df.replace({category_col: category_to_supercategory}).pipe(
+            self.marginalize, [], value_cols, reset_index, func, args, **kwargs
         )
         if append:
             # If column is Categorical, add the supercategories to its
@@ -401,7 +402,7 @@ class VPHOperator:
         record_inputs=None,
         dropna=False,
         reset_index=True,
-    )-> pd.DataFrame:
+    ) -> pd.DataFrame:
         """
         Compute a ratio or rate by dividing the numerator by the denominator.
 
@@ -529,13 +530,15 @@ class VPHOperator:
             [*strata, *numerator_broadcast],
             value_cols=value_col,
             index_cols=index_cols,
-            reset_index=False)
+            reset_index=False,
+        )
         denominator = self.stratify(
             denominator,
             [*strata, *denominator_broadcast],
             value_cols=value_col,
             index_cols=index_cols,
-            reset_index=False)
+            reset_index=False,
+        )
 
         # Compute the ratio
         ratio = (numerator / denominator) * multiplier
@@ -572,11 +575,11 @@ class VPHOperator:
     # "subtracted value" column?
     def difference(
         self,
-        measure:pd.DataFrame,
-        identifier_col:str,
+        measure: pd.DataFrame,
+        identifier_col: str,
         minuend_id=None,
         subtrahend_id=None,
-    )->pd.DataFrame:
+    ) -> pd.DataFrame:
         """
         Returns the difference of a measure stored in the measure DataFrame, where the
         rows for the minuend (that which is diminished) and subtrahend (that which is subtracted)
@@ -598,7 +601,9 @@ class VPHOperator:
             # Use all values not equal to subtrahend_id for minuend (subtrahend will be broadcast over minuend)
             minuend = measure[measure[identifier_col] != subtrahend_id]
         else:
-            raise ValueError("At least one of `minuend_id` and `subtrahend_id` must be specified")
+            raise ValueError(
+                "At least one of `minuend_id` and `subtrahend_id` must be specified"
+            )
 
         print_memory_usage(minuend, 'minuend')
         print_memory_usage(subtrahend, 'subtrahend')
@@ -608,8 +613,10 @@ class VPHOperator:
 
         # Columns to match when subtracting subtrahend from minuend
         # Oh, I just noticed that I could use the Index.difference() method here, which I was unaware of before...
-        index_columns = sorted(set(measure.columns) - set([identifier_col, VALUE_COLUMN]),
-                               key=measure.columns.get_loc)
+        index_columns = sorted(
+            set(measure.columns) - set([identifier_col, VALUE_COLUMN]),
+            key=measure.columns.get_loc,
+        )
 
         minuend = minuend.set_index(index_columns)
         subtrahend = subtrahend.set_index(index_columns)
@@ -693,9 +700,11 @@ class VPHOperator:
         if scenario_col is None:
             scenario_col = self.scenario_col
         # Subtract intervention from baseline
-        averted = self.difference(measure, identifier_col=scenario_col, minuend_id=baseline_scenario)
+        averted = self.difference(
+            measure, identifier_col=scenario_col, minuend_id=baseline_scenario
+        )
         # Insert a column after the scenario column to record what the baseline scenario was
-    #     averted.insert(averted.columns.get_loc(scenario_col)+1, 'relative_to', baseline_scenario)
+        #     averted.insert(averted.columns.get_loc(scenario_col)+1, 'relative_to', baseline_scenario)
         return averted
 
     def summarize_draws(
@@ -710,6 +719,8 @@ class VPHOperator:
         This is a wrapper function for DataFrameGroupBy.describe(),
         with `df` grouped by everything except draw and value.
         """
+        if "percentiles" not in describe_kwargs:
+            describe_kwargs["percentiles"] = [0.025, 0.975]
         excluded_cols = [self.draw_col, self.value_col]
         df = _ensure_columns_not_levels(df, excluded_cols)
         groupby_cols = df.columns.difference(excluded_cols).to_list()
@@ -762,6 +773,7 @@ class VPHOperator:
         df1 = self.value(df1, include, exclude, value_cols)
         df2 = self.value(df2, include, exclude, value_cols).reindex(df1.index)
         return df1.compare(df2, **kwargs)
+
 
 # NOTE:
 # An alternative strategy to defining __getattr__ as below
