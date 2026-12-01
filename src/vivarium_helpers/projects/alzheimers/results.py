@@ -452,7 +452,11 @@ class AlzheimersResultsProcessor:
             transitions_ad
             # Display memory usage of loaded dataframe after adding columns
             .pipe(lambda df: print_memory_usage(df, 'raw transitions') or df)
-            .pipe(self.ops.marginalize, 'treatment')
+            # Marginalize over the treatment stratification. Model 14.0
+            # stratifies by 'treatment', and model 16.0 stratifies by
+            # 'treatment_initiation_year'. marginalize skips columns that
+            # are not in the data.
+            .pipe(self.ops.marginalize, ['treatment', 'treatment_initiation_year'])
             # Display memory usage of loaded dataframe after adding columns
             .pipe(lambda df: print_memory_usage(df, 'after marginalizing treatment') or df)
             # Extract to and from states from transitions, and add them in
@@ -495,12 +499,13 @@ class AlzheimersResultsProcessor:
             return df
 
         def zero_out_medication_in_testing_scenario(df):
-            """Set medication initiation to 0.0 in 'BBBM Testing Only'
-            scenario, because it incorrectly had nonzero values.
+            """Set medication initiation to 0.0 in the zero impact
+            treatment scenarios. Scenario names have already been
+            converted to sim names at this point.
             """
             df.loc[
                 (df['measure']=='Medication Initiation')
-                & (df['scenario']=='BBBM Testing Only'), 'value'] = 0.0
+                & (df['scenario'].isin(loading.ZERO_IMPACT_SCENARIOS)), 'value'] = 0.0
             return df
         # Need to map beautified names and values back to sim output
         # names/values to process together with sim results
@@ -613,7 +618,7 @@ class AlzheimersResultsProcessor:
         susceptible_treatments = mslt_results.query(
             "measure=='Medication Initiation'"
             # Scenario has been converted back to sim format
-            " and scenario == 'bbbm_testing_and_treatment'"
+            f" and scenario in {loading.WITH_TREATMENT_SCENARIOS}"
         )
         # Check measure column to determine whether we're working with
         # treatment transition counts or treatment duration
@@ -669,9 +674,28 @@ class AlzheimersResultsProcessor:
                     append=True)
             .pipe(lambda df: pd.concat(
                 [df, susceptible_treatments], join='inner', ignore_index=True))
+            .pipe(self.append_zero_impact_zeros)
             .pipe(convert_to_categorical)
         )
         return treatments
+
+    def append_zero_impact_zeros(self, df):
+        """Append a copy of the rows for the with treatment scenarios,
+        assigned to the matching zero impact scenarios, with all values
+        set to 0. The sim treats simulants in the zero impact scenarios,
+        but those scenarios stand in for testing without treatment, so
+        the final results report 0 medication uses for them.
+        """
+        with_to_zero_impact = dict(zip(
+            loading.WITH_TREATMENT_SCENARIOS, loading.ZERO_IMPACT_SCENARIOS))
+        zero_impact = (
+            df.loc[df['scenario'].isin(with_to_zero_impact)]
+            .assign(
+                scenario=lambda df: df['scenario'].astype(str).map(with_to_zero_impact),
+                value=0,
+            )
+        )
+        return pd.concat([df, zero_impact], ignore_index=True)
 
     def process_months_of_treatment(self, treatment_months):
         """Preprocess months of treatment data to output number of
@@ -690,6 +714,7 @@ class AlzheimersResultsProcessor:
                 measure='Medication by number of doses completed',
                 metric='Number',
                 disease_stage='Preclinical AD',)
+            .pipe(self.append_zero_impact_zeros)
             .pipe(convert_to_categorical)
             .astype({'value': 'int'})
         )
@@ -894,11 +919,7 @@ class AlzheimersResultsProcessor:
             'alzheimers_disease_state' : 'AD Dementia',
             'all': 'All', # Needed for deaths due to other causes
         }
-        scenario_name_map = {
-            'baseline': 'Reference',
-            'bbbm_testing': 'BBBM Testing Only',
-            'bbbm_testing_and_treatment' : 'BBBM Testing and Treatment',
-        }
+        scenario_name_map = loading.SCENARIO_NAME_MAP
         column_value_map = {
             disease_stage_colname: disease_stage_name_map,
             scenario_colname: scenario_name_map,
@@ -1020,11 +1041,7 @@ class AlzheimersResultsProcessor:
             'alzheimers_mild_cognitive_impairment_state': 'MCI due to AD',
             'alzheimers_disease_state' : 'AD Dementia'
         }
-        scenario_name_map = {
-            'baseline': 'Reference',
-            'bbbm_testing': 'BBBM Testing Only',
-            'bbbm_testing_and_treatment' : 'BBBM Testing and Treatment',
-        }
+        scenario_name_map = loading.SCENARIO_NAME_MAP
         column_order = [
             'Year', 'Location', 'Age', 'Sex' , 'Disease Stage' , 'Scenario',
             'Measure', 'Metric', 'Mean', '95% UI Lower', '95% UI Upper',

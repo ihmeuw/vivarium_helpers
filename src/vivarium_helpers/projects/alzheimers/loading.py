@@ -6,7 +6,11 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 from pathlib import Path
-from vivarium import Artifact
+try:
+    from vivarium.artifact import Artifact
+except ImportError:
+    # vivarium versions before the vivarium-suite migration
+    from vivarium import Artifact
 from ...utils import convert_to_categorical, print_memory_usage
 
 # Project directory
@@ -23,9 +27,30 @@ LOCATIONS = [
     'Japan',
     'Spain',
     'Sweden',
-    'Taiwan (Province of China)',
+    'Taiwan',
     'United Kingdom',
 ]
+
+# Model 14.0 scenarios. Each testing speed has a scenario with zero impact
+# treatment and a scenario with treatment. In the zero impact scenarios,
+# simulants are treated, but the treatment has no effect.
+TESTING_SPEEDS = ['slow', 'intermediate', 'accelerated']
+ZERO_IMPACT_SCENARIOS = [
+    f'{speed}_testing_zero_impact_treatment' for speed in TESTING_SPEEDS]
+WITH_TREATMENT_SCENARIOS = [
+    f'{speed}_testing_with_treatment' for speed in TESTING_SPEEDS]
+SCENARIOS = ['baseline'] + ZERO_IMPACT_SCENARIOS + WITH_TREATMENT_SCENARIOS
+# Display names for the final results. The zero impact treatment scenarios
+# are shown as 'No Treatment'. These match the scenario names in the MSLT
+# output, so the inverse map converts MSLT scenarios to sim names.
+SCENARIO_NAME_MAP = {'baseline': 'Reference'} | {
+    f'{speed}_testing_{treatment}': f'{speed.title()} Testing, {display_name}'
+    for speed in TESTING_SPEEDS
+    for treatment, display_name in [
+        ('zero_impact_treatment', 'No Treatment'),
+        ('with_treatment', 'With Treatment'),
+    ]
+}
 
 # TODO: Maybe move these somewhere that makes more sense
 # NOTE: Prior to model 12, these included age group '60_to_64' as well
@@ -77,15 +102,17 @@ FINAL_RESULTS_FILTERS = {
           ]
         ),
         ('age_group', 'in', TREATMENT_ELIGIBLE_AGE_GROUPS),
-        # Filter to treatment scenario (others are all 0s)
-        ('scenario', '==', 'bbbm_testing_and_treatment'),
+        # Filter to the with treatment scenarios. Baseline is all 0s, and
+        # the zero impact scenarios get 0s in the final results.
+        ('scenario', 'in', WITH_TREATMENT_SCENARIOS),
     ],
     # Filter out 0 treatment months, and to testing-eligible age groups
     'treatment_duration': [
         ('sub_entity', '!=', 0),
         ('age_group', 'in', TESTING_ELIGIBLE_AGE_GROUPS),
-        # Filter to treatment scenario (others are all 0s)
-        ('scenario', '==', 'bbbm_testing_and_treatment'),
+        # Filter to the with treatment scenarios. Baseline is all 0s, and
+        # the zero impact scenarios get 0s in the final results.
+        ('scenario', 'in', WITH_TREATMENT_SCENARIOS),
     ],
 }
 
@@ -250,8 +277,7 @@ def get_column_dtypes(locations):
     age_group_dtype = pd.CategoricalDtype(age_groups, ordered=True)
 
     # Order scenarios by complexity
-    scenarios = ['baseline', 'bbbm_testing', 'bbbm_testing_and_treatment']
-    scenario_dtype = pd.CategoricalDtype(scenarios, ordered=True)
+    scenario_dtype = pd.CategoricalDtype(SCENARIOS, ordered=True)
 
     # Map column names to dtypes
     colname_to_dtype = {
